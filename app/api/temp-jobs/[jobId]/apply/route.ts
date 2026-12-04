@@ -1,7 +1,9 @@
 import { apiError, apiOk } from "@/lib/server/api/responses";
 import { classifyApiError } from "@/lib/server/api/classify-error";
+import { acquireConcurrency, enforceRateLimit } from "@/lib/server/api/rate-limit";
+import { stripServerPaths } from "@/lib/server/api/sanitize";
 import { classifyRunnerFailure, toInternalErrorMessage } from "@/lib/server/errors/classify";
-import { applyJob, readJobAnalysis, readJobReport } from "@/lib/server/jobs/service";
+import { applyJob, cleanupSingleJob, readJobAnalysis, readJobReport } from "@/lib/server/jobs/service";
 import { readJobMetadata } from "@/lib/server/jobs/repository";
 import { buildObjectRemovalPlan } from "@/lib/local/pdf/removal-plan";
 import type {
@@ -25,6 +27,25 @@ type ApplyPayload = {
 };
 
 export async function POST(request: Request, { params }: Params) {
+  const rate = enforceRateLimit(request, "apply");
+  if (!rate.ok) {
+    return apiError({
+      httpStatus: 429,
+      code: "rate_limited",
+      message: "Too many apply attempts. Please retry shortly.",
+      headers: { "retry-after": String(rate.retryAfterSeconds) },
+    });
+  }
+
+  const slot = acquireConcurrency("apply");
+  if (!slot.ok) {
+    return apiError({
+      httpStatus: 429,
+      code: "rate_limited",
+      message: "Too many concurrent apply requests. Please retry shortly.",
+    });
+  }
+
   try {
     const { jobId } = await params;
     const payload = (await request.json()) as ApplyPayload;
@@ -78,6 +99,9 @@ export async function POST(request: Request, { params }: Params) {
 
     if (!result.runner.ok) {
       const classified = classifyRunnerFailure(result.runner);
+      if (classified.code === "validation_error") {
+        await cleanupSingleJob(jobId);
+      }
       return apiError({
         httpStatus: toHttpStatus(classified.code),
         status: result.job.status,
@@ -92,7 +116,7 @@ export async function POST(request: Request, { params }: Params) {
       message: "Apply completed successfully.",
       job: result.job,
       data: {
-        report: await readJobReport(jobId),
+        report: stripServerPaths(await readJobReport(jobId)),
       },
     });
   } catch (error) {
@@ -102,6 +126,8 @@ export async function POST(request: Request, { params }: Params) {
       code: classified.code,
       message: classified.message || toInternalErrorMessage(error),
     });
+  } finally {
+    slot.release();
   }
 }
 
@@ -163,6 +189,9 @@ function validateApplyPayload(payload: ApplyPayload): string | null {
 }
 
 function toHttpStatus(code: TempJobErrorCode): number {
+  if (code === "validation_error") {
+    return 400;
+  }
   if (code === "runner_timeout") {
     return 504;
   }

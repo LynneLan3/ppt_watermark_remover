@@ -22,9 +22,9 @@ def build_verification_report(
 
     return {
         "success": outcome.success,
-        "inputFile": outcome.input_file,
-        "outputFile": outcome.output_file,
-        "planFile": str(plan_file),
+        "inputFile": Path(outcome.input_file).name,
+        "outputFile": Path(outcome.output_file).name,
+        "planFile": Path(plan_file).name,
         "selectedCandidateId": outcome.selected_candidate_id,
         "objectType": outcome.object_type,
         "selectedScope": {
@@ -67,9 +67,9 @@ def build_failure_report(
 ) -> dict[str, Any]:
     return {
         "success": False,
-        "inputFile": str(input_file),
-        "outputFile": str(output_file),
-        "planFile": str(plan_file),
+        "inputFile": Path(input_file).name,
+        "outputFile": Path(output_file).name,
+        "planFile": Path(plan_file).name,
         "selectedCandidateId": plan.selected_candidate.id,
         "objectType": plan.selected_candidate.object_type,
         "selectedScope": {

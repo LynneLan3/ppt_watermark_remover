@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from editing.object_remover import RemovalError, apply_removal_plan
@@ -13,6 +14,7 @@ from models.plan import (
     load_plan,
 )
 from parsers.pdf_objects import analysis_result_to_dict, analyze_pdf_candidates
+from parsers.pdf_validation import PdfValidationError, validate_pdf_input
 from verification.visual_diff import build_failure_report, build_verification_report
 
 
@@ -70,6 +72,11 @@ def main() -> int:
 
 
 def run_analyze(input_pdf: Path, output_json: Path) -> int:
+    try:
+        validate_pdf_input(input_pdf)
+    except PdfValidationError as error:
+        return _emit_pdf_validation_error(error)
+
     result = analyze_pdf_candidates(input_pdf)
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(
@@ -93,6 +100,11 @@ def run_apply_plan(
     output_pdf: Path,
     report_json: Path,
 ) -> int:
+    try:
+        validate_pdf_input(input_pdf)
+    except PdfValidationError as error:
+        return _emit_pdf_validation_error(error)
+
     output_pdf.parent.mkdir(parents=True, exist_ok=True)
     report_json.parent.mkdir(parents=True, exist_ok=True)
 
@@ -126,9 +138,9 @@ def run_apply_plan(
         except Exception:
             report = {
                 "success": False,
-                "inputFile": str(input_pdf),
-                "outputFile": str(output_pdf),
-                "planFile": str(plan_json),
+                "inputFile": input_pdf.name,
+                "outputFile": output_pdf.name,
+                "planFile": plan_json.name,
                 "selectedCandidateId": None,
                 "objectType": None,
                 "selectedScope": {"mode": None, "targetPages": []},
@@ -146,6 +158,14 @@ def run_apply_plan(
         print(f"[apply-plan] fail-safe abort: {error}")
         print(f"[apply-plan] failure report={report_json}")
         return 1
+
+
+def _emit_pdf_validation_error(error: PdfValidationError) -> int:
+    print(
+        f"[pdf-validation] rejected code={error.code}: {error.message}",
+        file=sys.stderr,
+    )
+    return 2
 
 
 if __name__ == "__main__":

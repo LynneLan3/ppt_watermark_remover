@@ -1,7 +1,9 @@
 import { apiError, apiOk } from "@/lib/server/api/responses";
 import { classifyApiError } from "@/lib/server/api/classify-error";
+import { acquireConcurrency, enforceRateLimit } from "@/lib/server/api/rate-limit";
+import { stripServerPaths } from "@/lib/server/api/sanitize";
 import { classifyRunnerFailure, toInternalErrorMessage } from "@/lib/server/errors/classify";
-import { analyzeJob, readJobAnalysis } from "@/lib/server/jobs/service";
+import { analyzeJob, cleanupSingleJob, readJobAnalysis } from "@/lib/server/jobs/service";
 import type { TempJobErrorCode } from "@/lib/server/jobs/types";
 
 export const runtime = "nodejs";
@@ -83,13 +85,36 @@ type AnalyzeData = {
   limitationHint?: string;
 };
 
-export async function POST(_request: Request, { params }: Params) {
+export async function POST(request: Request, { params }: Params) {
+  const rate = enforceRateLimit(request, "analyze");
+  if (!rate.ok) {
+    return apiError({
+      httpStatus: 429,
+      code: "rate_limited",
+      message: "Too many analysis attempts. Please retry shortly.",
+      headers: { "retry-after": String(rate.retryAfterSeconds) },
+    });
+  }
+
+  const slot = acquireConcurrency("analyze");
+  if (!slot.ok) {
+    return apiError({
+      httpStatus: 429,
+      code: "rate_limited",
+      message: "Too many concurrent analyses. Please retry shortly.",
+    });
+  }
+
   try {
     const { jobId } = await params;
     const result = await analyzeJob(jobId);
 
     if (!result.runner.ok) {
       const classified = classifyRunnerFailure(result.runner);
+      if (classified.code === "validation_error") {
+        // Invalid input should not leave the untrusted source file behind.
+        await cleanupSingleJob(jobId);
+      }
       return apiError({
         httpStatus: toHttpStatus(classified.code),
         status: result.job.status,
@@ -119,7 +144,7 @@ export async function POST(_request: Request, { params }: Params) {
         code,
         message,
         job: result.job,
-        data: {
+        data: stripServerPaths({
           analysis,
           supportedCandidateCount: supportedCount,
           unsupportedReasonBreakdown,
@@ -127,7 +152,7 @@ export async function POST(_request: Request, { params }: Params) {
           recommendedCandidate: recommendation.recommendedCandidate,
           recommendationDebug: recommendation.recommendationDebug,
           limitationHint,
-        } satisfies AnalyzeData,
+        } satisfies AnalyzeData),
       });
     }
 
@@ -135,7 +160,7 @@ export async function POST(_request: Request, { params }: Params) {
       status: result.job.status,
       message: "Analysis completed successfully.",
       job: result.job,
-      data: {
+      data: stripServerPaths({
         analysis,
         supportedCandidateCount: supportedCount,
         unsupportedReasonBreakdown,
@@ -143,7 +168,7 @@ export async function POST(_request: Request, { params }: Params) {
         recommendedCandidate: recommendation.recommendedCandidate,
         recommendationDebug: recommendation.recommendationDebug,
         limitationHint,
-      },
+      }),
     });
   } catch (error) {
     const classified = classifyApiError(error);
@@ -152,6 +177,8 @@ export async function POST(_request: Request, { params }: Params) {
       code: classified.code,
       message: classified.message || toInternalErrorMessage(error),
     });
+  } finally {
+    slot.release();
   }
 }
 
@@ -589,6 +616,9 @@ function countSupportedCandidates(analysis: AnalyzePayload): number {
 }
 
 function toHttpStatus(code: TempJobErrorCode): number {
+  if (code === "validation_error") {
+    return 400;
+  }
   if (code === "runner_timeout") {
     return 504;
   }

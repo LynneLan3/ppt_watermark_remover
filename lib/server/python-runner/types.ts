@@ -9,10 +9,12 @@ export type PythonRunnerResult = {
   stderr: string;
   durationMs: number;
   timedOut: boolean;
+  outputTruncated?: boolean;
 };
 
 export type PythonRunnerOptions = {
   cwd?: string;
+  homeDir?: string;
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
 };

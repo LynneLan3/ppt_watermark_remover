@@ -115,7 +115,11 @@ describe("temporary-processing happy path integration", () => {
     const formData = new FormData();
     formData.append(
       "file",
-      new File([Buffer.from("%PDF-1.4\n%mock\n")], "demo.pdf", { type: "application/pdf" }),
+      new File(
+        [Buffer.from("%PDF-1.4\n%mock\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n")],
+        "demo.pdf",
+        { type: "application/pdf" },
+      ),
     );
 
     const uploadResponse = await uploadPost(
