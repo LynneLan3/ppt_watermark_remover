@@ -1,5 +1,7 @@
 import "server-only";
 
+import path from "node:path";
+
 import { markJobStatus, readJobMetadata } from "@/lib/server/jobs/repository";
 import { classifyRunnerFailure } from "@/lib/server/errors/classify";
 import type { JobLogger } from "@/lib/server/logging/job-logger";
@@ -9,7 +11,9 @@ import { runPythonCommand } from "@/lib/server/python-runner/process";
 import type { PythonRunnerResult } from "@/lib/server/python-runner/types";
 
 function getCliScriptPath(): string {
-  return "engine/python/cli.py";
+  // Absolute path so the subprocess can run with cwd pinned to the job's
+  // temporary directory instead of inheriting the repository root.
+  return path.resolve(process.cwd(), "engine/python/cli.py");
 }
 
 export async function runAnalyzeForJob(params: {
@@ -33,6 +37,8 @@ export async function runAnalyzeForJob(params: {
     args,
     options: {
       timeoutMs: 45_000,
+      cwd: paths.jobDir,
+      homeDir: paths.jobDir,
     },
   });
 
@@ -86,6 +92,8 @@ export async function runApplyPlanForJob(params: {
     args,
     options: {
       timeoutMs: 75_000,
+      cwd: paths.jobDir,
+      homeDir: paths.jobDir,
     },
   });
 

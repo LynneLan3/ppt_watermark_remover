@@ -5,7 +5,11 @@ import { randomUUID } from "node:crypto";
 
 import type { JobLogger } from "@/lib/server/logging/job-logger";
 import { noopJobLogger } from "@/lib/server/logging/job-logger";
-import { resolveJobPaths } from "@/lib/server/temp-storage/paths";
+import {
+  assertPathWithinTempJobs,
+  assertSafeJobId,
+  resolveJobPaths,
+} from "@/lib/server/temp-storage/paths";
 import type {
   TempJobErrorCode,
   TempJobDeletionStatus,
@@ -197,7 +201,10 @@ export async function deleteJobFiles(
 ): Promise<void> {
   const startedAt = Date.now();
   const logger = options?.logger ?? noopJobLogger;
+  assertSafeJobId(jobId);
   const paths = resolveJobPaths(jobId);
+  // Re-assert immediately before the destructive delete.
+  assertPathWithinTempJobs(paths.jobDir);
   await rm(paths.jobDir, { recursive: true, force: true });
   logger({
     level: "info",

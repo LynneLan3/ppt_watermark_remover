@@ -100,7 +100,7 @@ def analyze_pdf_candidates(input_pdf: Path) -> AnalysisResult:
     ]
 
     return AnalysisResult(
-        source_file=str(input_pdf),
+        source_file=input_pdf.name,
         total_pages=total_pages,
         total_candidates=len(candidates),
         candidates_by_page=candidates_by_page,

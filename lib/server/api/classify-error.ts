@@ -1,5 +1,7 @@
 import "server-only";
 
+import { sanitizeErrorMessage } from "@/lib/server/errors/classify";
+import { InvalidJobIdError } from "@/lib/server/temp-storage/paths";
 import type { TempJobErrorCode } from "@/lib/server/jobs/types";
 
 export function classifyApiError(error: unknown): {
@@ -7,6 +9,14 @@ export function classifyApiError(error: unknown): {
   message: string;
   httpStatus: number;
 } {
+  if (error instanceof InvalidJobIdError) {
+    return {
+      code: "validation_error",
+      message: "Invalid jobId.",
+      httpStatus: 400,
+    };
+  }
+
   const message = error instanceof Error ? error.message : "Internal server error";
   const lower = message.toLowerCase();
   if (lower.includes("enoent") || lower.includes("no such file")) {
@@ -18,7 +28,7 @@ export function classifyApiError(error: unknown): {
   }
   return {
     code: "internal_error",
-    message,
+    message: sanitizeErrorMessage(message),
     httpStatus: 500,
   };
 }

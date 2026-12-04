@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { analyzeJobMock, readJobAnalysisMock } = vi.hoisted(() => ({
+const { analyzeJobMock, readJobAnalysisMock, cleanupSingleJobMock } = vi.hoisted(() => ({
   analyzeJobMock: vi.fn(),
   readJobAnalysisMock: vi.fn(),
+  cleanupSingleJobMock: vi.fn(),
 }));
 
 vi.mock("@/lib/server/jobs/service", () => ({
   analyzeJob: analyzeJobMock,
   readJobAnalysis: readJobAnalysisMock,
+  cleanupSingleJob: cleanupSingleJobMock,
 }));
 
 import { POST } from "@/app/api/temp-jobs/[jobId]/analyze/route";
@@ -16,6 +18,7 @@ describe("temp-jobs analyze route", () => {
   beforeEach(() => {
     analyzeJobMock.mockReset();
     readJobAnalysisMock.mockReset();
+    cleanupSingleJobMock.mockReset();
   });
 
   it("returns runner_timeout with standardized shape", async () => {

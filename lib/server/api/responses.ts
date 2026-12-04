@@ -43,6 +43,7 @@ export function apiError<T = never>(params: {
   message: string;
   job?: TempProcessingJob;
   data?: T;
+  headers?: HeadersInit;
 }) {
   return NextResponse.json<ApiPayload<T>>(
     {
@@ -53,7 +54,7 @@ export function apiError<T = never>(params: {
       job: params.job ? pickJobMeta(params.job) : undefined,
       data: params.data,
     },
-    { status: params.httpStatus },
+    { status: params.httpStatus, headers: params.headers },
   );
 }
 

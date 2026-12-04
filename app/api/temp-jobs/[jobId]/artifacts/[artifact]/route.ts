@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { classifyApiError } from "@/lib/server/api/classify-error";
+import { acquireConcurrency, enforceRateLimit } from "@/lib/server/api/rate-limit";
 import { apiError } from "@/lib/server/api/responses";
+import { sanitizeJsonBuffer } from "@/lib/server/api/sanitize";
 import { toInternalErrorMessage } from "@/lib/server/errors/classify";
 import { hasArtifact, readJobMetadata } from "@/lib/server/jobs/repository";
 import { getJobArtifactPath } from "@/lib/server/python-runner/engine";
@@ -15,7 +17,26 @@ type Params = {
 
 type ArtifactKind = "analysis" | "cleaned" | "report";
 
-export async function GET(_request: Request, { params }: Params) {
+export async function GET(request: Request, { params }: Params) {
+  const rate = enforceRateLimit(request, "download");
+  if (!rate.ok) {
+    return apiError({
+      httpStatus: 429,
+      code: "rate_limited",
+      message: "Too many download attempts. Please retry shortly.",
+      headers: { "retry-after": String(rate.retryAfterSeconds) },
+    });
+  }
+
+  const slot = acquireConcurrency("download");
+  if (!slot.ok) {
+    return apiError({
+      httpStatus: 429,
+      code: "rate_limited",
+      message: "Too many concurrent downloads. Please retry shortly.",
+    });
+  }
+
   try {
     const { jobId, artifact } = await params;
     if (!isArtifactKind(artifact)) {
@@ -42,10 +63,16 @@ export async function GET(_request: Request, { params }: Params) {
       });
     }
 
-    const buffer = await readArtifactBuffer({
+    let buffer = await readArtifactBuffer({
       jobId,
       artifact,
     });
+    if (artifact === "analysis" || artifact === "report") {
+      const sanitized = sanitizeJsonBuffer(buffer);
+      if (sanitized) {
+        buffer = sanitized as typeof buffer;
+      }
+    }
     const filename = artifactFileName(jobId, artifact);
     const contentType = artifactContentType(artifact);
 
@@ -82,6 +109,8 @@ export async function GET(_request: Request, { params }: Params) {
       code: classified.code,
       message: classified.message || toInternalErrorMessage(error),
     });
+  } finally {
+    slot.release();
   }
 }
 
